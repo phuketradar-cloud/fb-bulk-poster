@@ -1,0 +1,196 @@
+(() => {
+  if (window.__fbBulkPoster) return;
+  window.__fbBulkPoster = true;
+
+  const IMG_RE = /\.(jpe?g|png|webp|gif)$/i;
+  const LABELS = ["แสดงความคิดเห็น", "เขียนความคิดเห็น", "Write a comment", "Write a public comment", "Comment as"];
+  const SUBMIT_LABELS = ["ส่งความคิดเห็น", "แสดงความคิดเห็น", "Comment", "Post comment", "Press Enter to post"];
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const natural = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
+
+  let files = [];
+  let running = false;
+  let stopFlag = false;
+
+  // ---------- UI (shadow DOM กัน CSS ชนกับ Facebook) ----------
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;top:70px;right:16px;z-index:2147483647;display:none";
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = `
+  <style>
+    .box{width:340px;font:14px system-ui,sans-serif;background:#fff;color:#222;border:1px solid #ccc;border-radius:10px;box-shadow:0 6px 24px #0004;padding:12px}
+    h3{margin:0 0 8px;font-size:15px;display:flex;justify-content:space-between}
+    button{cursor:pointer;border:0;border-radius:6px;padding:7px 10px;font-size:13px}
+    .p{background:#1877f2;color:#fff}.d{background:#e4e6eb}.r{background:#d93025;color:#fff}
+    label{display:block;margin:6px 0}input[type=number]{width:52px}
+    #log{height:150px;overflow:auto;background:#f5f6f7;border-radius:6px;padding:6px;font-size:12px;white-space:pre-wrap;margin-top:8px}
+    .row{display:flex;gap:6px;flex-wrap:wrap}
+  </style>
+  <div class="box">
+    <h3>โพสต์รูปทีละรูป <button class="d" id="close">✕</button></h3>
+    <div class="row">
+      <button class="d" id="pickDir">📁 เลือกโฟลเดอร์</button>
+      <button class="d" id="pickFiles">🖼 เลือกไฟล์รูป</button>
+    </div>
+    <div id="count" style="margin:6px 0;color:#555">ยังไม่ได้เลือกรูป</div>
+    <label><input type="checkbox" id="cap" checked> ใช้ชื่อไฟล์เป็นแคปชั่น (เช่น ราคา)</label>
+    <label>พักระหว่างรูป <input type="number" id="dmin" value="25" min="5"> - <input type="number" id="dmax" value="60" min="5"> วินาที</label>
+    <label>โพสต์แค่ <input type="number" id="limit" value="0" min="0"> รูปแรก (0 = ทั้งหมด)</label>
+    <div class="row">
+      <button class="p" id="start">▶ เริ่มโพสต์</button>
+      <button class="r" id="stop" disabled>■ หยุด</button>
+    </div>
+    <div style="font-size:12px;color:#777;margin-top:6px">เปิดหน้าโพสต์ที่จะคอมเมนต์ให้เห็นช่องคอมเมนต์ก่อนกดเริ่ม</div>
+    <div id="log"></div>
+  </div>`;
+  document.documentElement.appendChild(host);
+  const $ = (id) => root.getElementById(id);
+  const log = (m) => { const l = $("log"); l.textContent += m + "\n"; l.scrollTop = l.scrollHeight; };
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg.type === "toggle-panel") host.style.display = host.style.display === "none" ? "block" : "none";
+  });
+  $("close").onclick = () => (host.style.display = "none");
+
+  function pick(dir) {
+    const inp = document.createElement("input");
+    inp.type = "file";
+    inp.multiple = true;
+    inp.accept = "image/*";
+    if (dir) inp.webkitdirectory = true;
+    inp.onchange = () => {
+      files = [...inp.files].filter((f) => IMG_RE.test(f.name)).sort(natural);
+      $("count").textContent = `เลือกแล้ว ${files.length} รูป`;
+    };
+    inp.click();
+  }
+  $("pickDir").onclick = () => pick(true);
+  $("pickFiles").onclick = () => pick(false);
+
+  // ---------- ขั้นตอนโพสต์ ----------
+  function findBox() {
+    const dialogs = document.querySelectorAll('div[role="dialog"]');
+    const scope = dialogs.length ? dialogs[dialogs.length - 1] : document;
+    for (const l of LABELS) {
+      const c = scope.querySelectorAll(`div[role="textbox"][aria-label*="${l}"]`);
+      if (c.length) return c[c.length - 1];
+    }
+    const c = scope.querySelectorAll('div[role="textbox"][contenteditable="true"]');
+    return c.length ? c[c.length - 1] : null;
+  }
+
+  function fbClick(el) {
+    el.scrollIntoView({ block: "center" });
+    el.focus();
+    el.click();
+  }
+
+  async function waitFor(fn, timeout, step = 300) {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) {
+      const v = fn();
+      if (v) return v;
+      await sleep(step);
+    }
+    return null;
+  }
+
+  async function postOne(file, caption) {
+    const box = findBox();
+    if (!box) throw new Error("ไม่พบช่องคอมเมนต์ (เลื่อนให้เห็นช่องคอมเมนต์ก่อน)");
+    fbClick(box);
+    await sleep(800);
+
+    const form = box.closest("form") || box.parentElement.closest("div[role='dialog'],body");
+    const input = await waitFor(() => {
+      const all = form.querySelectorAll('input[type="file"]');
+      return all.length ? all[all.length - 1] : null;
+    }, 5000);
+    if (!input) throw new Error("ไม่พบปุ่มแนบรูปในช่องคอมเมนต์");
+
+    const dt = new DataTransfer();
+    dt.items.add(file);
+    input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+
+    // รอพรีวิวรูปขึ้น
+    const prev = await waitFor(() => form.querySelector('img[src^="blob:"]'), 30000);
+    if (!prev) throw new Error("รูปไม่ขึ้นพรีวิว (อัปโหลดไม่สำเร็จ)");
+    await sleep(2500);
+
+    if (caption) {
+      fbClick(box);
+      document.execCommand("insertText", false, caption);
+      await sleep(700);
+    }
+
+    // ส่ง: กดปุ่มส่งก่อน ถ้าไม่เจอใช้ Enter
+    let btn = null;
+    for (const l of SUBMIT_LABELS) {
+      btn = form.querySelector(`[role="button"][aria-label="${l}"]`);
+      if (btn) break;
+    }
+    if (btn) btn.click();
+    else {
+      for (const t of ["keydown", "keypress", "keyup"])
+        box.dispatchEvent(new KeyboardEvent(t, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+    }
+
+    const ok = await waitFor(() => !form.querySelector('img[src^="blob:"]'), 40000);
+    if (!ok) throw new Error("ส่งคอมเมนต์ไม่สำเร็จ (พรีวิวรูปยังค้างอยู่)");
+    await sleep(2000);
+  }
+
+  const key = (f) => `${f.name}|${f.size}`;
+  async function loadPosted() {
+    const k = "posted:" + location.pathname;
+    const r = await chrome.storage.local.get(k);
+    return new Set(r[k] || []);
+  }
+  async function savePosted(set) {
+    await chrome.storage.local.set({ ["posted:" + location.pathname]: [...set] });
+  }
+
+  $("start").onclick = async () => {
+    if (running) return;
+    if (!files.length) return log("กรุณาเลือกโฟลเดอร์หรือไฟล์รูปก่อน");
+    const dmin = Math.max(5, +$("dmin").value || 25);
+    const dmax = Math.max(dmin, +$("dmax").value || 60);
+    const limit = +$("limit").value || 0;
+    const useCap = $("cap").checked;
+
+    const posted = await loadPosted();
+    let todo = files.filter((f) => !posted.has(key(f)));
+    if (limit) todo = todo.slice(0, limit);
+    log(`ทั้งหมด ${files.length} รูป | โพสต์แล้ว ${posted.size} | เหลือ ${todo.length}`);
+    if (!todo.length) return;
+
+    running = true; stopFlag = false;
+    $("start").disabled = true; $("stop").disabled = false;
+    for (let i = 0; i < todo.length; i++) {
+      if (stopFlag) { log("หยุดตามคำสั่ง"); break; }
+      const f = todo[i];
+      log(`[${i + 1}/${todo.length}] ${f.name} ...`);
+      try {
+        await postOne(f, useCap ? f.name.replace(/\.[^.]+$/, "") : "");
+      } catch (e) {
+        log(`ล้มเหลว: ${e.message}\nหยุดเพื่อความปลอดภัย กดเริ่มใหม่ได้ (เลือกรูปซ้ำ ระบบจะข้ามรูปที่โพสต์แล้ว)`);
+        break;
+      }
+      posted.add(key(f));
+      await savePosted(posted);
+      log("   สำเร็จ");
+      if (i < todo.length - 1) {
+        const w = rand(dmin, dmax);
+        log(`   พัก ${Math.round(w)} วินาที`);
+        const end = Date.now() + w * 1000;
+        while (Date.now() < end && !stopFlag) await sleep(500);
+      }
+    }
+    running = false;
+    $("start").disabled = false; $("stop").disabled = true;
+    log("จบการทำงาน");
+  };
+  $("stop").onclick = () => { stopFlag = true; log("กำลังหยุด..."); };
+})();

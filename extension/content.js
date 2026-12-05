@@ -96,50 +96,86 @@
     return null;
   }
 
+  const REMOVE_RE = /ลบ|นำ.*ออก|remove|delete/i;
+  const NOT_SEND_RE = /อิโมจิ|สติ[กํ๊]?เกอร์|sticker|emoji|gif|แนบ|attach|photo|รูปภาพ|ภาพ|insert|camera|กล้อง|ลบ|remove|นำออก/i;
+
+  // ส่วนประกอบ composer: ancestor ของช่องคอมเมนต์ที่มี input[type=file]
+  function composerOf(box) {
+    let el = box;
+    for (let i = 0; i < 12 && el; i++) {
+      if (el.querySelector && el.querySelector('input[type="file"]')) return el;
+      el = el.parentElement;
+    }
+    return box.closest("form") || box.closest('div[role="dialog"]') || document.body;
+  }
+  function attachCount(scope) {
+    const imgs = [...scope.querySelectorAll("img")].filter((i) => i.naturalWidth === 0 || i.width > 20).length;
+    const rm = [...scope.querySelectorAll('[role="button"][aria-label]')].filter((b) => REMOVE_RE.test(b.getAttribute("aria-label"))).length;
+    return imgs + rm * 10;
+  }
+  function removeButtons(scope) {
+    return [...scope.querySelectorAll('[role="button"][aria-label]')].filter((b) => REMOVE_RE.test(b.getAttribute("aria-label")));
+  }
+  function findSend(comp) {
+    const btns = [...comp.querySelectorAll('[role="button"][aria-label]')];
+    for (const l of SUBMIT_LABELS) {
+      const hit = btns.find((b) => b.getAttribute("aria-label") === l);
+      if (hit) return hit;
+    }
+    const rest = btns.filter((b) => !NOT_SEND_RE.test(b.getAttribute("aria-label")));
+    return rest.length ? rest[rest.length - 1] : null;
+  }
+  function diag(comp) {
+    return [...comp.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label")).filter(Boolean).slice(0, 12).join(" | ");
+  }
+
   async function postOne(file, caption) {
-    const box = findBox();
+    let box = findBox();
     if (!box) throw new Error("ไม่พบช่องคอมเมนต์ (เลื่อนให้เห็นช่องคอมเมนต์ก่อน)");
     fbClick(box);
     await sleep(800);
 
-    const form = box.closest("form") || box.parentElement.closest("div[role='dialog'],body");
+    let comp = composerOf(box);
+    // เคลียร์รูปที่ค้างจากรอบก่อน
+    for (const r of removeButtons(comp)) { r.click(); await sleep(400); }
+    const before = attachCount(comp);
+
     const input = await waitFor(() => {
-      const all = form.querySelectorAll('input[type="file"]');
+      const all = comp.querySelectorAll('input[type="file"]');
       return all.length ? all[all.length - 1] : null;
     }, 5000);
-    if (!input) throw new Error("ไม่พบปุ่มแนบรูปในช่องคอมเมนต์");
+    if (!input) throw new Error("ไม่พบปุ่มแนบรูปในช่องคอมเมนต์ | พบ: " + diag(comp));
 
     const dt = new DataTransfer();
     dt.items.add(file);
     input.files = dt.files;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
 
-    // รอพรีวิวรูปขึ้น
-    const prev = await waitFor(() => form.querySelector('img[src^="blob:"]'), 30000);
-    if (!prev) throw new Error("รูปไม่ขึ้นพรีวิว (อัปโหลดไม่สำเร็จ)");
+    // รอให้รูปแนบเข้าช่องคอมเมนต์ (พรีวิว/ปุ่มลบรูปขึ้น)
+    const attached = await waitFor(() => attachCount(comp) > before, 30000);
+    if (!attached) throw new Error("รูปไม่ขึ้นพรีวิว | พบ: " + diag(comp));
     await sleep(2500);
 
     if (caption) {
+      box = findBox() || box;
       fbClick(box);
       document.execCommand("insertText", false, caption);
       await sleep(700);
     }
 
-    // ส่ง: กดปุ่มส่งก่อน ถ้าไม่เจอใช้ Enter
-    let btn = null;
-    for (const l of SUBMIT_LABELS) {
-      btn = form.querySelector(`[role="button"][aria-label="${l}"]`);
-      if (btn) break;
-    }
-    if (btn) btn.click();
-    else {
+    // ส่ง: ลองปุ่มส่งก่อน แล้วค่อย Enter
+    const sent = () => removeButtons(comp).length === 0 && !(box.innerText || "").trim();
+    const btn = findSend(comp);
+    if (btn) { btn.click(); await waitFor(sent, 8000); }
+    if (!sent()) {
+      fbClick(box);
       for (const t of ["keydown", "keypress", "keyup"])
         box.dispatchEvent(new KeyboardEvent(t, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      await waitFor(sent, 10000);
     }
-
-    const ok = await waitFor(() => !form.querySelector('img[src^="blob:"]'), 40000);
-    if (!ok) throw new Error("ส่งคอมเมนต์ไม่สำเร็จ (พรีวิวรูปยังค้างอยู่)");
-    await sleep(2000);
+    if (!sent()) throw new Error("กดส่งไม่สำเร็จ | ปุ่มที่พบ: " + diag(comp));
+    await sleep(2500);
   }
 
   const key = (f) => `${f.name}|${f.size}`;
