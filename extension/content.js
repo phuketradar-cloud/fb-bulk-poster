@@ -303,9 +303,13 @@
     // พรีวิวรูปอยู่นอกกรอบช่องพิมพ์ ต้องดูทั้งกล่องโพสต์/dialog
     let area = comp.closest('div[role="dialog"]');
     if (!area) { area = comp; for (let i = 0; i < 5 && area.parentElement; i++) area = area.parentElement; }
-    // เคลียร์รูปที่ค้างจากรอบก่อน
-    for (const r of removeButtons(area)) { r.click(); await sleep(400); }
-    const before = attachCount(area);
+    // จำรูปทั้งหมดที่มีอยู่ก่อนแนบ เพื่อหา "รูปพรีวิว" ที่เพิ่มเข้ามาใหม่
+    const beforeImgs = new Set(area.querySelectorAll("img"));
+    const newPreview = () => {
+      const fresh = [...area.querySelectorAll("img")].filter((i) => !beforeImgs.has(i));
+      // พรีวิวอยู่ใต้ช่องพิมพ์ (คอมเมนต์เก่าอยู่เหนือขึ้นไป)
+      return fresh.find((i) => box.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING) || null;
+    };
 
     const input = await waitFor(() => {
       const all = comp.querySelectorAll('input[type="file"]');
@@ -320,7 +324,8 @@
     input.dispatchEvent(new Event("change", { bubbles: true }));
 
     // รอให้รูปแนบเข้าช่องคอมเมนต์ (พรีวิว/ปุ่มลบรูปขึ้น)
-    const attached = await waitFor(() => attachCount(area) > before, 30000);
+    const thumb = await waitFor(newPreview, 30000);
+    const attached = !!thumb;
     if (!attached) throw new Error("รูปไม่ขึ้นพรีวิว | พบ: " + diag(area));
     await sleep(2500);
 
@@ -332,7 +337,8 @@
     }
 
     // ส่ง: ลองปุ่มส่งก่อน แล้วค่อย Enter
-    const sent = () => removeButtons(area).length === 0 && !(box.innerText || "").trim();
+    // ส่งสำเร็จ = พรีวิวรูปใต้ช่องพิมพ์ถูกเอาออกจากหน้า และช่องพิมพ์ว่าง
+    const sent = () => !thumb.isConnected && !(box.innerText || "").trim();
     const btn = findSend(comp);
     if (btn) { btn.click(); await waitFor(sent, 8000); }
     if (!sent()) {
