@@ -2,3 +2,6 @@
 __pycache__/
 .fb_posted.json
 *.pyc
+build/
+dist/
+*.spec
