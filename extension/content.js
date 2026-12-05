@@ -134,6 +134,7 @@
       <section class="card" id="cfg">
         <h4>POSTING CONFIGURATION</h4>
         <div class="row"><label class="chk"><input type="checkbox" id="cap" checked> ใช้ชื่อไฟล์เป็นแคปชั่น<small>เช่น ราคา / ชื่อสินค้า</small></label></div>
+        <div class="row"><label class="chk"><input type="checkbox" id="closing" checked> โพสต์รูปปิดท้ายเมื่อลงครบทุกรูป<small>"ครบแล้วจ้า ขอบคุณทุกท่านที่อุดหนุนนะ"</small></label></div>
         <div class="row"><div><label>ช่วงเวลาพักระหว่างรูป</label><small>สุ่มระหว่างค่าต่ำสุดถึงสูงสุด (วินาที)</small></div>
           <div class="pair"><input class="num" type="number" id="dmin" value="2" min="1"> – <input class="num" type="number" id="dmax" value="5" min="1"></div></div>
         <div class="row"><div><label>จำนวนรูปสูงสุดที่จะโพสต์</label><small>0 = ไม่จำกัด</small></div>
@@ -352,6 +353,7 @@
   }
 
   const key = (f) => `${f.name}|${f.size}`;
+  const CLOSING_KEY = "__closing__";
   async function loadPosted() {
     const k = "posted:" + location.pathname;
     const r = await chrome.storage.local.get(k);
@@ -366,7 +368,7 @@
     $("start").disabled = on;
     $("stop").disabled = !on;
     $("status").classList.toggle("on", on);
-    for (const id of ["pickDir", "pickFiles", "clearSel", "cap", "dmin", "dmax", "limit"]) $(id).disabled = on;
+    for (const id of ["pickDir", "pickFiles", "clearSel", "cap", "closing", "dmin", "dmax", "limit"]) $(id).disabled = on;
   }
   function setProgress(done, total) {
     const pct = total ? Math.round((done / total) * 100) : 0;
@@ -388,7 +390,8 @@
     let todo = files.filter((f) => !posted.has(key(f)));
     if (limit) todo = todo.slice(0, limit);
     log(`ทั้งหมด ${files.length} รูป | โพสต์แล้ว ${posted.size} | เหลือ ${todo.length}`, "info");
-    if (!todo.length) return log("ไม่มีรูปที่ต้องโพสต์ (โพสต์ครบแล้ว)", "warn");
+    const wantClosing = $("closing").checked && !posted.has(CLOSING_KEY);
+    if (!todo.length && !wantClosing) return log("ไม่มีรูปที่ต้องโพสต์ (โพสต์ครบแล้ว)", "warn");
 
     stopFlag = false;
     setRunning(true);
@@ -417,6 +420,21 @@
         setTask(`เตรียมรูปถัดไป (พัก ${Math.round(w)} วินาที)`);
         const end = Date.now() + w * 1000;
         while (Date.now() < end && !stopFlag) await sleep(300);
+      }
+    }
+    // รูปปิดท้าย: โพสต์เมื่อรูปทั้งหมดที่เลือกลงครบแล้วเท่านั้น (ไม่ใช่ตอนหยุดกลางคัน/ติดขัด/จำกัดจำนวน)
+    const allDone = !stopFlag && files.every((f) => posted.has(key(f)));
+    if (allDone && wantClosing) {
+      try {
+        log("กำลังโพสต์รูปปิดท้าย...", "info");
+        setTask("กำลังโพสต์รูปปิดท้าย");
+        const blob = await (await fetch(chrome.runtime.getURL("closing.jpg"))).blob();
+        await postOne(new File([blob], "closing.jpg", { type: "image/jpeg" }), "");
+        posted.add(CLOSING_KEY);
+        await savePosted(posted);
+        log("สำเร็จ: รูปปิดท้าย", "ok");
+      } catch (e) {
+        log(`ล้มเหลว (รูปปิดท้าย): ${e.message}`, "err");
       }
     }
     setRunning(false);
