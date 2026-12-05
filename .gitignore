@@ -1,0 +1,4 @@
+.chrome-profile/
+__pycache__/
+.fb_posted.json
+*.pyc
