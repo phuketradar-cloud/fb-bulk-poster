@@ -35,7 +35,7 @@
     </div>
     <div id="count" style="margin:6px 0;color:#555">ยังไม่ได้เลือกรูป</div>
     <label><input type="checkbox" id="cap" checked> ใช้ชื่อไฟล์เป็นแคปชั่น (เช่น ราคา)</label>
-    <label>พักระหว่างรูป <input type="number" id="dmin" value="25" min="5"> - <input type="number" id="dmax" value="60" min="5"> วินาที</label>
+    <label>พักระหว่างรูป <input type="number" id="dmin" value="2" min="1"> - <input type="number" id="dmax" value="5" min="1"> วินาที</label>
     <label>โพสต์แค่ <input type="number" id="limit" value="0" min="0"> รูปแรก (0 = ทั้งหมด)</label>
     <div class="row">
       <button class="p" id="start">▶ เริ่มโพสต์</button>
@@ -194,8 +194,8 @@
   $("start").onclick = async () => {
     if (running) return;
     if (!files.length) return log("กรุณาเลือกโฟลเดอร์หรือไฟล์รูปก่อน");
-    const dmin = Math.max(5, +$("dmin").value || 25);
-    const dmax = Math.max(dmin, +$("dmax").value || 60);
+    const dmin = Math.max(1, +$("dmin").value || 2);
+    const dmax = Math.max(dmin, +$("dmax").value || 5);
     const limit = +$("limit").value || 0;
     const useCap = $("cap").checked;
 

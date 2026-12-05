@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FB Bulk Photo Poster",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "เลือกโฟลเดอร์รูป แล้วคอมเมนต์รูปลงโพสต์ Facebook ทีละรูปอัตโนมัติ",
   "permissions": ["storage"],
   "host_permissions": ["https://*.facebook.com/*"],
