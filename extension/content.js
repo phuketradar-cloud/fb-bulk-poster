@@ -4,7 +4,7 @@
 
   const IMG_RE = /\.(jpe?g|png|webp|gif)$/i;
   const LABELS = ["แสดงความคิดเห็น", "เขียนความคิดเห็น", "Write a comment", "Write a public comment", "Comment as"];
-  const SUBMIT_LABELS = ["ส่งความคิดเห็น", "แสดงความคิดเห็น", "Comment", "Post comment", "Press Enter to post"];
+  const SUBMIT_LABELS = ["โพสต์ความคิดเห็น", "ส่งความคิดเห็น", "แสดงความคิดเห็น", "Comment", "Post comment", "Press Enter to post"];
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const rand = (a, b) => a + Math.random() * (b - a);
   const natural = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
@@ -126,7 +126,7 @@
     return rest.length ? rest[rest.length - 1] : null;
   }
   function diag(comp) {
-    return [...comp.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label")).filter(Boolean).slice(0, 12).join(" | ");
+    return [...comp.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label")).filter(Boolean).slice(0, 40).join(" | ");
   }
 
   async function postOne(file, caption) {
@@ -135,10 +135,13 @@
     fbClick(box);
     await sleep(800);
 
-    let comp = composerOf(box);
+    const comp = composerOf(box);
+    // พรีวิวรูปอยู่นอกกรอบช่องพิมพ์ ต้องดูทั้งกล่องโพสต์/dialog
+    let area = comp.closest('div[role="dialog"]');
+    if (!area) { area = comp; for (let i = 0; i < 5 && area.parentElement; i++) area = area.parentElement; }
     // เคลียร์รูปที่ค้างจากรอบก่อน
-    for (const r of removeButtons(comp)) { r.click(); await sleep(400); }
-    const before = attachCount(comp);
+    for (const r of removeButtons(area)) { r.click(); await sleep(400); }
+    const before = attachCount(area);
 
     const input = await waitFor(() => {
       const all = comp.querySelectorAll('input[type="file"]');
@@ -153,8 +156,8 @@
     input.dispatchEvent(new Event("change", { bubbles: true }));
 
     // รอให้รูปแนบเข้าช่องคอมเมนต์ (พรีวิว/ปุ่มลบรูปขึ้น)
-    const attached = await waitFor(() => attachCount(comp) > before, 30000);
-    if (!attached) throw new Error("รูปไม่ขึ้นพรีวิว | พบ: " + diag(comp));
+    const attached = await waitFor(() => attachCount(area) > before, 30000);
+    if (!attached) throw new Error("รูปไม่ขึ้นพรีวิว | พบ: " + diag(area));
     await sleep(2500);
 
     if (caption) {
@@ -165,7 +168,7 @@
     }
 
     // ส่ง: ลองปุ่มส่งก่อน แล้วค่อย Enter
-    const sent = () => removeButtons(comp).length === 0 && !(box.innerText || "").trim();
+    const sent = () => removeButtons(area).length === 0 && !(box.innerText || "").trim();
     const btn = findSend(comp);
     if (btn) { btn.click(); await waitFor(sent, 8000); }
     if (!sent()) {
@@ -174,7 +177,7 @@
         box.dispatchEvent(new KeyboardEvent(t, { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true }));
       await waitFor(sent, 10000);
     }
-    if (!sent()) throw new Error("กดส่งไม่สำเร็จ | ปุ่มที่พบ: " + diag(comp));
+    if (!sent()) throw new Error("กดส่งไม่สำเร็จ | ปุ่มที่พบ: " + diag(area));
     await sleep(2500);
   }
 
