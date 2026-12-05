@@ -294,16 +294,46 @@
     return [...comp.querySelectorAll("[aria-label]")].map((e) => e.getAttribute("aria-label")).filter(Boolean).slice(0, 40).join(" | ");
   }
 
+  // ลบพรีวิวรูปที่ค้างใต้ช่องพิมพ์ (กดปุ่มที่อยู่ติดกับรูปพรีวิว)
+  function clearStale(box, area) {
+    let removed = 0;
+    const imgs = [...area.querySelectorAll("img")].filter((i) => (box.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING) && i.width > 20);
+    for (const img of imgs) {
+      let el = img.parentElement;
+      for (let k = 0; k < 4 && el && el !== area; k++, el = el.parentElement) {
+        const b = [...el.querySelectorAll('[role="button"]')].find((x) => !x.contains(img) && !/แก้ไข|edit|ตอบกลับ|ถูกใจ/i.test(x.getAttribute("aria-label") || ""));
+        if (b) { b.click(); removed++; break; }
+      }
+    }
+    return removed;
+  }
+
   async function postOne(file, caption) {
     let box = findBox();
     if (!box) throw new Error("ไม่พบช่องคอมเมนต์ (เลื่อนให้เห็นช่องคอมเมนต์ก่อน)");
     fbClick(box);
     await sleep(800);
 
-    const comp = composerOf(box);
+    let comp = composerOf(box);
     // พรีวิวรูปอยู่นอกกรอบช่องพิมพ์ ต้องดูทั้งกล่องโพสต์/dialog
-    let area = comp.closest('div[role="dialog"]');
-    if (!area) { area = comp; for (let i = 0; i < 5 && area.parentElement; i++) area = area.parentElement; }
+    const areaOf = (c) => {
+      let a = c.closest('div[role="dialog"]');
+      if (!a) { a = c; for (let i = 0; i < 5 && a.parentElement; i++) a = a.parentElement; }
+      return a;
+    };
+    let area = areaOf(comp);
+
+    // ถ้ามีรูปค้างอยู่ในช่องคอมเมนต์ (จากรอบที่ล้มเหลว) ต้องลบก่อน ไม่งั้นปุ่มแนบรูปจะหายไป
+    const stale = clearStale(box, area);
+    if (stale) {
+      log(`พบรูปค้างในช่องคอมเมนต์ ${stale} รูป — ลบออกแล้ว`, "warn");
+      await sleep(1200);
+      box = findBox() || box;
+      fbClick(box);
+      await sleep(600);
+      comp = composerOf(box);
+      area = areaOf(comp);
+    }
     // จำรูปทั้งหมดที่มีอยู่ก่อนแนบ เพื่อหา "รูปพรีวิว" ที่เพิ่มเข้ามาใหม่
     const beforeImgs = new Set(area.querySelectorAll("img"));
     const newPreview = () => {
@@ -316,7 +346,7 @@
       const all = comp.querySelectorAll('input[type="file"]');
       return all.length ? all[all.length - 1] : null;
     }, 5000);
-    if (!input) throw new Error("ไม่พบปุ่มแนบรูปในช่องคอมเมนต์ | พบ: " + diag(comp));
+    if (!input) throw new Error("ไม่พบปุ่มแนบรูปในช่องคอมเมนต์ (อาจมีรูปค้างอยู่ กด × ลบรูปในช่องคอมเมนต์เองแล้วกดเริ่มใหม่) | พบ: " + diag(comp));
 
     const dt = new DataTransfer();
     dt.items.add(file);
