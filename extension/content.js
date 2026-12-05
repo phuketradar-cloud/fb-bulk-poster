@@ -10,63 +10,227 @@
   const natural = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
 
   let files = [];
+  let folderName = "";
   let running = false;
   let stopFlag = false;
 
   // ---------- UI (shadow DOM กัน CSS ชนกับ Facebook) ----------
   const host = document.createElement("div");
-  host.style.cssText = "position:fixed;top:70px;right:16px;z-index:2147483647;display:none";
+  host.style.cssText = "position:fixed;top:64px;right:16px;z-index:2147483647;display:none";
   const root = host.attachShadow({ mode: "open" });
+  const ICON = {
+    logo: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 9"/></svg>',
+    folder: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+    photo: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>',
+    play: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
+    stop: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+    min: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+    close: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
+    check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>'
+  };
   root.innerHTML = `
   <style>
-    .box{width:340px;font:14px system-ui,sans-serif;background:#fff;color:#222;border:1px solid #ccc;border-radius:10px;box-shadow:0 6px 24px #0004;padding:12px}
-    h3{margin:0 0 8px;font-size:15px;display:flex;justify-content:space-between}
-    button{cursor:pointer;border:0;border-radius:6px;padding:7px 10px;font-size:13px}
-    .p{background:#1877f2;color:#fff}.d{background:#e4e6eb}.r{background:#d93025;color:#fff}
-    label{display:block;margin:6px 0}input[type=number]{width:52px}
-    #log{height:150px;overflow:auto;background:#f5f6f7;border-radius:6px;padding:6px;font-size:12px;white-space:pre-wrap;margin-top:8px}
-    .row{display:flex;gap:6px;flex-wrap:wrap}
+    :host{all:initial}
+    *{box-sizing:border-box}
+    .app{--bg:#F4F6FA;--surface:#fff;--primary:#2563EB;--primary-h:#1D4ED8;--soft:#F1F5F9;--text:#172033;--muted:#64748B;--border:#E2E8F0;--ok:#16A34A;--warn:#F59E0B;--danger:#DC2626;
+      width:min(420px,calc(100vw - 24px));max-height:calc(100vh - 84px);display:flex;flex-direction:column;
+      font:14px/1.5 Inter,"Noto Sans Thai","Leelawadee UI","Segoe UI",system-ui,sans-serif;color:var(--text);background:var(--bg);
+      border:1px solid var(--border);border-radius:16px;box-shadow:0 20px 50px rgba(15,23,42,.22),0 2px 6px rgba(15,23,42,.08);overflow:hidden;
+      animation:pop .18s ease-out}
+    @keyframes pop{from{opacity:0;transform:translateY(-6px) scale(.98)}to{opacity:1;transform:none}}
+    header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:var(--surface);border-bottom:1px solid var(--border)}
+    .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#3B82F6,#2563EB);color:#fff;display:grid;place-items:center;flex:none}
+    .ttl{flex:1;min-width:0}
+    .ttl b{display:block;font-size:13.5px;letter-spacing:.04em;font-weight:700}
+    .ttl span{display:block;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .ver{font-size:11px;font-weight:600;color:var(--primary);background:#DBEAFE;border-radius:999px;padding:2px 8px}
+    .ib{width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;transition:.15s}
+    .ib:hover{background:var(--soft);color:var(--text)}
+    .body{padding:12px;overflow:auto;display:flex;flex-direction:column;gap:12px}
+    .body::-webkit-scrollbar,#log::-webkit-scrollbar{width:8px}
+    .body::-webkit-scrollbar-thumb,#log::-webkit-scrollbar-thumb{background:#CBD5E1;border-radius:8px}
+    .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;transition:box-shadow .15s,border-color .15s}
+    .card:hover{box-shadow:0 4px 14px rgba(15,23,42,.06);border-color:#CBD5E1}
+    .card h4{margin:0 0 10px;font-size:11.5px;letter-spacing:.08em;color:var(--muted);font-weight:700;display:flex;justify-content:space-between;align-items:center}
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .btn{display:flex;align-items:center;justify-content:center;gap:8px;border:1px solid var(--border);background:var(--soft);color:var(--text);
+      border-radius:10px;padding:11px 12px;font:600 13.5px inherit;font-family:inherit;cursor:pointer;transition:.15s}
+    .btn:hover:not(:disabled){background:#E8EEF6;border-color:#CBD5E1;transform:translateY(-1px)}
+    .btn:disabled{opacity:.5;cursor:not-allowed}
+    .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;padding:13px;font-size:14.5px}
+    .btn.primary:hover:not(:disabled){background:var(--primary-h);border-color:var(--primary-h)}
+    .btn.danger{background:#fff;border-color:var(--danger);color:var(--danger);padding:13px}
+    .btn.danger:hover:not(:disabled){background:var(--danger);color:#fff}
+    .info{margin-top:10px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:10px 12px;display:flex;align-items:center;gap:10px}
+    .info.empty{background:var(--soft);border-color:var(--border);color:var(--muted)}
+    .info .n{font-size:20px;font-weight:700;color:var(--primary);line-height:1.1}
+    .info.empty .n{color:var(--muted);font-size:14px;font-weight:500}
+    .info small{display:block;color:var(--muted);font-size:12px;max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .link{margin-left:auto;border:0;background:none;color:var(--primary);font:600 12px inherit;font-family:inherit;cursor:pointer;padding:4px 6px;border-radius:6px}
+    .link:hover{background:#DBEAFE}
+    .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0}
+    .row+.row{border-top:1px dashed var(--border)}
+    .row label{font-size:13px}
+    .row small{display:block;color:var(--muted);font-size:11.5px}
+    .num{width:72px;padding:7px 8px;border:1px solid var(--border);border-radius:8px;font:600 13.5px inherit;font-family:inherit;text-align:center;color:var(--text);background:#fff;transition:.15s}
+    .num:focus{outline:none;border-color:var(--primary);box-shadow:0 0 0 3px rgba(37,99,235,.18)}
+    .num:disabled{background:var(--soft);color:var(--muted)}
+    .pair{display:flex;align-items:center;gap:6px;color:var(--muted)}
+    .chk{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:13px}
+    .chk input{width:17px;height:17px;accent-color:var(--primary)}
+    .actions{display:grid;grid-template-columns:1.6fr 1fr;gap:8px}
+    .status{display:none;align-items:center;gap:8px;font-size:12px;font-weight:700;letter-spacing:.06em;margin-bottom:10px;color:var(--ok)}
+    .status.on{display:flex}
+    .dot{width:9px;height:9px;border-radius:50%;background:var(--ok);animation:pulse 1.2s infinite}
+    @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(22,163,74,.5)}100%{box-shadow:0 0 0 9px rgba(22,163,74,0)}}
+    #prog{display:none}#prog.on{display:block}
+    .pn{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+    .pn b{font-size:17px}.pn span{color:var(--primary);font-weight:700}
+    .bar{height:10px;background:var(--soft);border-radius:999px;overflow:hidden;border:1px solid var(--border)}
+    .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#3B82F6,#2563EB);border-radius:999px;transition:width .4s ease}
+    .task{margin-top:8px;color:var(--muted);font-size:12.5px}
+    .tools{display:flex;gap:4px}
+    .tb{display:flex;align-items:center;gap:4px;border:0;background:var(--soft);color:var(--muted);border-radius:7px;padding:4px 8px;font:600 11.5px inherit;font-family:inherit;cursor:pointer;letter-spacing:0;transition:.15s}
+    .tb:hover{background:#E2E8F0;color:var(--text)}
+    #log{height:190px;overflow:auto;background:#0F172A;border-radius:10px;padding:8px 10px;font:12px/1.65 "Cascadia Mono",Consolas,"Courier New",monospace}
+    .ln{display:flex;gap:8px;align-items:flex-start;word-break:break-word}
+    .ln time{color:#64748B;flex:none}
+    .ln .ic{flex:none;width:14px;text-align:center;font-weight:700}
+    .ln.l-info{color:#CBD5E1}.ln.l-info .ic{color:#60A5FA}
+    .ln.l-ok{color:#BBF7D0}.ln.l-ok .ic{color:#4ADE80}
+    .ln.l-warn{color:#FDE68A}.ln.l-warn .ic{color:#FBBF24}
+    .ln.l-err{color:#FECACA}.ln.l-err .ic{color:#F87171}
+    .note{font-size:11.5px;color:var(--muted);text-align:center}
+    .min .body{display:none}
+    .toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:#172033;color:#fff;padding:7px 14px;border-radius:999px;font-size:12.5px;opacity:0;pointer-events:none;transition:.2s}
+    .toast.on{opacity:1}
+    .wrap{position:relative;display:flex;flex-direction:column;min-height:0}
+    @media (max-width:480px){.grid2,.actions{grid-template-columns:1fr}.row{flex-wrap:wrap}.info small{max-width:150px}#log{height:150px}}
+    @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
   </style>
-  <div class="box">
-    <h3>โพสต์รูปทีละรูป <button class="d" id="close">✕</button></h3>
-    <div class="row">
-      <button class="d" id="pickDir">📁 เลือกโฟลเดอร์</button>
-      <button class="d" id="pickFiles">🖼 เลือกไฟล์รูป</button>
+  <div class="app" id="app"><div class="wrap">
+    <header>
+      <div class="logo">${ICON.logo}</div>
+      <div class="ttl"><b>FB PHOTO ASSISTANT</b><span>Automated Photo Comment Assistant</span></div>
+      <span class="ver">V3.0</span>
+      <button class="ib" id="minb" title="ย่อ / ขยาย">${ICON.min}</button>
+      <button class="ib" id="close" title="ปิด">${ICON.close}</button>
+    </header>
+    <div class="body">
+      <section class="card">
+        <h4>PHOTO SOURCE</h4>
+        <div class="grid2">
+          <button class="btn" id="pickDir">${ICON.folder} เลือกโฟลเดอร์</button>
+          <button class="btn" id="pickFiles">${ICON.photo} เลือกรูปภาพ</button>
+        </div>
+        <div class="info empty" id="sel">
+          <div><div class="n" id="selN">ยังไม่ได้เลือกรูป</div><small id="selS">เลือกโฟลเดอร์หรือไฟล์รูปเพื่อเริ่มต้น</small></div>
+          <button class="link" id="clearSel" style="display:none">ล้างที่เลือก</button>
+        </div>
+      </section>
+
+      <section class="card" id="cfg">
+        <h4>POSTING CONFIGURATION</h4>
+        <div class="row"><label class="chk"><input type="checkbox" id="cap" checked> ใช้ชื่อไฟล์เป็นแคปชั่น<small>เช่น ราคา / ชื่อสินค้า</small></label></div>
+        <div class="row"><div><label>ช่วงเวลาพักระหว่างรูป</label><small>สุ่มระหว่างค่าต่ำสุดถึงสูงสุด (วินาที)</small></div>
+          <div class="pair"><input class="num" type="number" id="dmin" value="2" min="1"> – <input class="num" type="number" id="dmax" value="5" min="1"></div></div>
+        <div class="row"><div><label>จำนวนรูปสูงสุดที่จะโพสต์</label><small>0 = ไม่จำกัด</small></div>
+          <input class="num" type="number" id="limit" value="0" min="0"></div>
+      </section>
+
+      <section class="card">
+        <div class="status" id="status"><span class="dot"></span>RUNNING · กำลังโพสต์</div>
+        <div class="actions">
+          <button class="btn primary" id="start">${ICON.play} เริ่มโพสต์</button>
+          <button class="btn danger" id="stop" disabled>${ICON.stop} หยุด</button>
+        </div>
+        <div class="note" style="margin-top:10px">เปิดหน้าโพสต์และเลื่อนให้เห็นช่องคอมเมนต์ก่อนกดเริ่ม</div>
+      </section>
+
+      <section class="card" id="prog">
+        <h4>POSTING PROGRESS</h4>
+        <div class="pn"><b id="pcount">0 / 0 รูป</b><span id="ppct">0%</span></div>
+        <div class="bar"><i id="pbar"></i></div>
+        <div class="task" id="ptask">กำลังเตรียม...</div>
+      </section>
+
+      <section class="card">
+        <h4>ACTIVITY LOG
+          <span class="tools"><button class="tb" id="copyLog" title="คัดลอก log">${ICON.copy} คัดลอก</button><button class="tb" id="clearLog" title="ล้าง log">${ICON.trash} ล้าง</button></span>
+        </h4>
+        <div id="log"></div>
+      </section>
     </div>
-    <div id="count" style="margin:6px 0;color:#555">ยังไม่ได้เลือกรูป</div>
-    <label><input type="checkbox" id="cap" checked> ใช้ชื่อไฟล์เป็นแคปชั่น (เช่น ราคา)</label>
-    <label>พักระหว่างรูป <input type="number" id="dmin" value="2" min="1"> - <input type="number" id="dmax" value="5" min="1"> วินาที</label>
-    <label>โพสต์แค่ <input type="number" id="limit" value="0" min="0"> รูปแรก (0 = ทั้งหมด)</label>
-    <div class="row">
-      <button class="p" id="start">▶ เริ่มโพสต์</button>
-      <button class="r" id="stop" disabled>■ หยุด</button>
-    </div>
-    <div style="font-size:12px;color:#777;margin-top:6px">เปิดหน้าโพสต์ที่จะคอมเมนต์ให้เห็นช่องคอมเมนต์ก่อนกดเริ่ม</div>
-    <div id="log"></div>
-  </div>`;
+    <div class="toast" id="toast"></div>
+  </div></div>`;
   document.documentElement.appendChild(host);
   const $ = (id) => root.getElementById(id);
-  const log = (m) => { const l = $("log"); l.textContent += m + "\n"; l.scrollTop = l.scrollHeight; };
+
+  const hhmmss = () => new Date().toLocaleTimeString("th-TH", { hour12: false });
+  const MARK = { info: "i", ok: "✓", warn: "!", err: "✕" };
+  const logLines = [];
+  function log(m, type) {
+    if (!type) type = /ล้มเหลว|ผิดพลาด|ไม่สำเร็จ|ไม่พบ|ไม่ขึ้น/.test(m) ? "err" : /สำเร็จ|จบ/.test(m) ? "ok" : /หยุด|ยกเลิก|กรุณา/.test(m) ? "warn" : "info";
+    const t = hhmmss();
+    logLines.push(`[${t}] ${m.trim()}`);
+    const el = document.createElement("div");
+    el.className = "ln l-" + type;
+    const tm = document.createElement("time"); tm.textContent = t;
+    const ic = document.createElement("span"); ic.className = "ic"; ic.textContent = MARK[type];
+    const tx = document.createElement("span"); tx.textContent = m.trim();
+    el.append(tm, ic, tx);
+    const box = $("log");
+    box.appendChild(el);
+    box.scrollTop = box.scrollHeight;
+  }
+  function toast(m) {
+    const t = $("toast"); t.textContent = m; t.classList.add("on");
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("on"), 1800);
+  }
+  const setTask = (m) => { $("ptask").textContent = m; };
 
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg.type === "toggle-panel") host.style.display = host.style.display === "none" ? "block" : "none";
   });
   $("close").onclick = () => (host.style.display = "none");
+  $("minb").onclick = () => $("app").classList.toggle("min");
 
+  function renderSelection() {
+    const has = files.length > 0;
+    $("sel").classList.toggle("empty", !has);
+    $("clearSel").style.display = has ? "" : "none";
+    $("selN").textContent = has ? `เลือกแล้ว ${files.length} รูป · พร้อมโพสต์` : "ยังไม่ได้เลือกรูป";
+    $("selS").textContent = has ? (folderName ? `โฟลเดอร์: ${folderName}` : "เลือกจากไฟล์รูปภาพ") : "เลือกโฟลเดอร์หรือไฟล์รูปเพื่อเริ่มต้น";
+  }
   function pick(dir) {
+    if (running) return;
     const inp = document.createElement("input");
     inp.type = "file";
     inp.multiple = true;
     inp.accept = "image/*";
     if (dir) inp.webkitdirectory = true;
     inp.onchange = () => {
-      files = [...inp.files].filter((f) => IMG_RE.test(f.name)).sort(natural);
-      $("count").textContent = `เลือกแล้ว ${files.length} รูป`;
+      const all = [...inp.files];
+      files = all.filter((f) => IMG_RE.test(f.name)).sort(natural);
+      folderName = dir && all[0] && all[0].webkitRelativePath ? all[0].webkitRelativePath.split("/")[0] : "";
+      renderSelection();
+      if (files.length) { log(`เลือก${dir ? "โฟลเดอร์" : "ไฟล์"}สำเร็จ: ${files.length} รูป`, "ok"); toast(`เลือกแล้ว ${files.length} รูป`); }
+      else if (all.length) log("ไม่พบไฟล์รูป (jpg/png/webp/gif) ในที่ที่เลือก", "warn");
     };
     inp.click();
   }
   $("pickDir").onclick = () => pick(true);
   $("pickFiles").onclick = () => pick(false);
+  $("clearSel").onclick = () => { if (running) return; files = []; folderName = ""; renderSelection(); log("ล้างรูปที่เลือกแล้ว", "info"); };
+  $("clearLog").onclick = () => { $("log").textContent = ""; logLines.length = 0; };
+  $("copyLog").onclick = async () => {
+    try { await navigator.clipboard.writeText(logLines.join("\n")); toast("คัดลอก log แล้ว"); }
+    catch { toast("คัดลอกไม่สำเร็จ"); }
+  };
+  renderSelection();
+  log("พร้อมใช้งาน: เลือกรูป ตั้งค่า แล้วกด 'เริ่มโพสต์'", "info");
 
   // ---------- ขั้นตอนโพสต์ ----------
   function findBox() {
@@ -191,9 +355,24 @@
     await chrome.storage.local.set({ ["posted:" + location.pathname]: [...set] });
   }
 
+  function setRunning(on) {
+    running = on;
+    $("start").disabled = on;
+    $("stop").disabled = !on;
+    $("status").classList.toggle("on", on);
+    for (const id of ["pickDir", "pickFiles", "clearSel", "cap", "dmin", "dmax", "limit"]) $(id).disabled = on;
+  }
+  function setProgress(done, total) {
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    $("prog").classList.add("on");
+    $("pcount").textContent = `${done} / ${total} รูป`;
+    $("ppct").textContent = pct + "%";
+    $("pbar").style.width = pct + "%";
+  }
+
   $("start").onclick = async () => {
     if (running) return;
-    if (!files.length) return log("กรุณาเลือกโฟลเดอร์หรือไฟล์รูปก่อน");
+    if (!files.length) return log("กรุณาเลือกโฟลเดอร์หรือไฟล์รูปก่อน", "warn");
     const dmin = Math.max(1, +$("dmin").value || 2);
     const dmax = Math.max(dmin, +$("dmax").value || 5);
     const limit = +$("limit").value || 0;
@@ -202,34 +381,46 @@
     const posted = await loadPosted();
     let todo = files.filter((f) => !posted.has(key(f)));
     if (limit) todo = todo.slice(0, limit);
-    log(`ทั้งหมด ${files.length} รูป | โพสต์แล้ว ${posted.size} | เหลือ ${todo.length}`);
-    if (!todo.length) return;
+    log(`ทั้งหมด ${files.length} รูป | โพสต์แล้ว ${posted.size} | เหลือ ${todo.length}`, "info");
+    if (!todo.length) return log("ไม่มีรูปที่ต้องโพสต์ (โพสต์ครบแล้ว)", "warn");
 
-    running = true; stopFlag = false;
-    $("start").disabled = true; $("stop").disabled = false;
+    stopFlag = false;
+    setRunning(true);
+    setProgress(0, todo.length);
+    let done = 0;
     for (let i = 0; i < todo.length; i++) {
-      if (stopFlag) { log("หยุดตามคำสั่ง"); break; }
+      if (stopFlag) { log("หยุดตามคำสั่ง", "warn"); break; }
       const f = todo[i];
-      log(`[${i + 1}/${todo.length}] ${f.name} ...`);
+      log(`[${i + 1}/${todo.length}] ${f.name} ...`, "info");
+      setTask(`กำลังโพสต์รูปที่ ${i + 1}: ${f.name}`);
       try {
         await postOne(f, useCap ? f.name.replace(/\.[^.]+$/, "") : "");
       } catch (e) {
-        log(`ล้มเหลว: ${e.message}\nหยุดเพื่อความปลอดภัย กดเริ่มใหม่ได้ (เลือกรูปซ้ำ ระบบจะข้ามรูปที่โพสต์แล้ว)`);
+        log(`ล้มเหลว: ${e.message}`, "err");
+        log("หยุดเพื่อความปลอดภัย กดเริ่มใหม่ได้ (เลือกรูปซ้ำ ระบบจะข้ามรูปที่โพสต์แล้ว)", "warn");
+        setTask("หยุดเพราะเกิดข้อผิดพลาด");
         break;
       }
       posted.add(key(f));
       await savePosted(posted);
-      log("   สำเร็จ");
+      done++;
+      setProgress(done, todo.length);
+      log(`สำเร็จ: ${f.name}`, "ok");
       if (i < todo.length - 1) {
         const w = rand(dmin, dmax);
-        log(`   พัก ${Math.round(w)} วินาที`);
+        setTask(`เตรียมรูปถัดไป (พัก ${Math.round(w)} วินาที)`);
         const end = Date.now() + w * 1000;
-        while (Date.now() < end && !stopFlag) await sleep(500);
+        while (Date.now() < end && !stopFlag) await sleep(300);
       }
     }
-    running = false;
-    $("start").disabled = false; $("stop").disabled = true;
-    log("จบการทำงาน");
+    setRunning(false);
+    if (done === todo.length) setTask("โพสต์ครบทุกรูปแล้ว");
+    log(`จบการทำงาน: โพสต์สำเร็จ ${done}/${todo.length} รูป`, done === todo.length ? "ok" : "warn");
   };
-  $("stop").onclick = () => { stopFlag = true; log("กำลังหยุด..."); };
+  $("stop").onclick = () => {
+    if (!running) return;
+    if (!confirm("ต้องการหยุดการโพสต์หรือไม่?\nรูปที่โพสต์แล้วจะไม่ถูกโพสต์ซ้ำเมื่อเริ่มใหม่")) return;
+    stopFlag = true;
+    log("กำลังหยุด...", "warn");
+  };
 })();
