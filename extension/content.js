@@ -147,7 +147,8 @@
           <button class="btn primary" id="start">${ICON.play} เริ่มโพสต์</button>
           <button class="btn danger" id="stop" disabled>${ICON.stop} หยุด</button>
         </div>
-        <div class="note" style="margin-top:10px">เปิดหน้าโพสต์และเลื่อนให้เห็นช่องคอมเมนต์ก่อนกดเริ่ม</div>
+        <div style="margin-top:8px;text-align:center"><button class="link" id="resetPosted" style="margin:0">ล้างประวัติ "โพสต์แล้ว" ของหน้านี้</button></div>
+        <div class="note" style="margin-top:6px">เปิดหน้าโพสต์และเลื่อนให้เห็นช่องคอมเมนต์ก่อนกดเริ่ม</div>
       </section>
 
       <section class="card" id="prog">
@@ -419,9 +420,10 @@
     const posted = await loadPosted();
     let todo = files.filter((f) => !posted.has(key(f)));
     if (limit) todo = todo.slice(0, limit);
-    log(`ทั้งหมด ${files.length} รูป | โพสต์แล้ว ${posted.size} | เหลือ ${todo.length}`, "info");
+    const postedCount = files.filter((f) => posted.has(key(f))).length;
+    log(`ทั้งหมด ${files.length} รูป | โพสต์แล้ว ${postedCount} (จำไว้จากครั้งก่อน) | เหลือ ${todo.length}`, "info");
     const wantClosing = $("closing").checked && !posted.has(CLOSING_KEY);
-    if (!todo.length && !wantClosing) return log("ไม่มีรูปที่ต้องโพสต์ (โพสต์ครบแล้ว)", "warn");
+    if (!todo.length && !wantClosing) return log("ไม่มีรูปที่ต้องโพสต์ เพราะโปรแกรมจำว่าโพสต์ครบแล้วในหน้านี้ — ถ้าต้องการโพสต์ใหม่ กด \"ล้างประวัติ โพสต์แล้ว\"", "warn");
 
     stopFlag = false;
     setRunning(true);
@@ -470,6 +472,13 @@
     setRunning(false);
     if (done === todo.length) setTask("โพสต์ครบทุกรูปแล้ว");
     log(`จบการทำงาน: โพสต์สำเร็จ ${done}/${todo.length} รูป`, done === todo.length ? "ok" : "warn");
+  };
+  $("resetPosted").onclick = async () => {
+    if (running) return;
+    if (!confirm("ล้างประวัติรูปที่โพสต์แล้วของหน้านี้? รอบต่อไปโปรแกรมจะโพสต์ทุกรูปใหม่ตั้งแต่ต้น (อาจทำให้รูปซ้ำ)")) return;
+    await chrome.storage.local.remove("posted:" + location.pathname);
+    log("ล้างประวัติโพสต์แล้วของหน้านี้เรียบร้อย", "ok");
+    toast("ล้างประวัติแล้ว");
   };
   $("stop").onclick = () => {
     if (!running) return;
