@@ -385,13 +385,33 @@
 
   const key = (f) => `${f.name}|${f.size}`;
   const CLOSING_KEY = "__closing__";
+  // ระบุ "โพสต์" ที่กำลังคอมเมนต์ (ไม่ใช่แค่ที่อยู่หน้า เพราะหน้าต่างโพสต์ซ้อนบนหน้ากลุ่มมี URL เดียวกันทุกโพสต์)
+  const POST_RE = [/\/posts\/([^/?#&]+)/, /\/permalink\/(\d+)/, /[?&]story_fbid=([^&#]+)/, /[?&]multi_permalinks=([^&#]+)/, /[?&]fbid=(\d+)/, /\/(?:videos|reel)\/(\d+)/, /(pfbid[0-9A-Za-z]+)/];
+  function postIdFrom(str) {
+    for (const re of POST_RE) { const m = re.exec(str); if (m) return m[1]; }
+    return null;
+  }
+  function currentPostId() {
+    let id = postIdFrom(location.href);
+    if (id) return id;
+    const dialogs = document.querySelectorAll('div[role="dialog"]');
+    const scope = dialogs.length ? dialogs[dialogs.length - 1] : document;
+    for (const a of scope.querySelectorAll("a[href]")) {
+      id = postIdFrom(a.getAttribute("href"));
+      if (id) return id;
+    }
+    return null;
+  }
+  let storeKey = null;
   async function loadPosted() {
-    const k = "posted:" + location.pathname;
-    const r = await chrome.storage.local.get(k);
-    return new Set(r[k] || []);
+    const id = currentPostId();
+    storeKey = "posted:" + (id || location.pathname + location.search);
+    log(id ? `ตรวจพบโพสต์: ${id}` : "ตรวจไม่พบรหัสโพสต์ ใช้ที่อยู่หน้าแทน (ประวัติอาจปนกับโพสต์อื่นในหน้าเดียวกัน)", id ? "info" : "warn");
+    const r = await chrome.storage.local.get(storeKey);
+    return new Set(r[storeKey] || []);
   }
   async function savePosted(set) {
-    await chrome.storage.local.set({ ["posted:" + location.pathname]: [...set] });
+    await chrome.storage.local.set({ [storeKey]: [...set] });
   }
 
   function setRunning(on) {
@@ -476,7 +496,8 @@
   $("resetPosted").onclick = async () => {
     if (running) return;
     if (!confirm("ล้างประวัติรูปที่โพสต์แล้วของหน้านี้? รอบต่อไปโปรแกรมจะโพสต์ทุกรูปใหม่ตั้งแต่ต้น (อาจทำให้รูปซ้ำ)")) return;
-    await chrome.storage.local.remove("posted:" + location.pathname);
+    const id = currentPostId();
+    await chrome.storage.local.remove("posted:" + (id || location.pathname + location.search));
     log("ล้างประวัติโพสต์แล้วของหน้านี้เรียบร้อย", "ok");
     toast("ล้างประวัติแล้ว");
   };
